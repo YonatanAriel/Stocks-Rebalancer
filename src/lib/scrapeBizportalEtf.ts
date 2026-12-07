@@ -179,7 +179,9 @@ export async function scrapeBizportalEtf(
   // A traded-fund page exists for ETFs, a mutual-fund page for everything else (e.g. money-market funds).
   // A page that loads but shows no price falls through to the next kind.
   let fallback: BizportalEtfSnapshot | null = null;
-  for (const kind of ["tradedfund", "mutualfunds"]) {
+  // Mutual funds have 7-digit numbers starting with 5; trying the likelier page first saves scraper credits.
+  const kinds = securityId.startsWith("5") ? ["mutualfunds", "tradedfund"] : ["tradedfund", "mutualfunds"];
+  for (const kind of kinds) {
     const sourceUrl = `https://www.bizportal.co.il/${kind}/quote/profile/${securityId}`;
     const html = await fetchHtml(sourceUrl);
     if (!html) continue;
