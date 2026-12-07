@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { parseScanRow } from '@/lib/pricing/tradingview'
+import { TASE_TRADINGVIEW_SYMBOLS } from '@/lib/pricing/tase-symbols'
 import { fetchBizportalQuote, parseUnitValueIls } from '@/lib/pricing/bizportal'
 import { candidateExchanges, isPageForQuote, parseQuotePage } from '@/lib/pricing/google-finance'
 import { activeManualPrice } from '@/lib/pricing/manual'
@@ -71,4 +73,17 @@ test('bizportal: successes are cached, failures are retried', async () => {
   await fetchBizportalQuote('9000002', bad)
   await fetchBizportalQuote('9000002', bad)
   assert.equal(failures, 2)
+})
+
+// Regression: Israeli funds must be priceable without the paid scraper (its credits ran out and prices vanished).
+test('tradingview: agorot become ILS and bad rows are rejected', () => {
+  assert.deepEqual(parseScanRow({ d: ['Invesco MSCI World UCITS ETF', 49550, 'ILA'] }), { price: 495.5, name: 'Invesco MSCI World UCITS ETF' })
+  assert.equal(parseScanRow({ d: ['x', 12.5, 'ILS'] }).price, 12.5)
+  assert.equal(parseScanRow({ d: ['x', 0, 'ILA'] }).price, null)
+  assert.equal(parseScanRow(undefined).price, null)
+})
+
+test('tradingview: the two active funds are mapped', () => {
+  assert.equal(TASE_TRADINGVIEW_SYMBOLS['1185164'], 'TASE:IN.FF7')
+  assert.equal(TASE_TRADINGVIEW_SYMBOLS['1183490'], 'TASE:IN.FF6')
 })

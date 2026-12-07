@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
-import { getUsdIlsRate } from '@/lib/pricing'
+import { getUsdIlsRate, PRICE_SOURCES } from '@/lib/pricing'
 import { guarded } from '../guarded'
 import { loadPortfolio } from '../portfolio-store'
 import { fail, ok } from '../results'
@@ -21,7 +21,7 @@ const output = z.object({
       name: z.string().nullable(),
       units: z.number(),
       price_ils: z.number(),
-      price_source: z.enum(['manual', 'bizportal', 'google', 'yahoo']).nullable(),
+      price_source: z.enum(PRICE_SOURCES).nullable(),
       value_ils: z.number(),
       current_pct: z.number(),
       target_pct: z.number(),

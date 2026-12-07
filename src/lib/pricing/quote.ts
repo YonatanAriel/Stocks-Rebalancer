@@ -1,5 +1,6 @@
 import { fetchBizportalQuote } from './bizportal'
 import { getUsdIlsRate, yahoo } from './fx'
+import { fetchTradingViewQuote } from './tradingview'
 import { fetchGoogleQuote } from './google-finance'
 import { NO_QUOTE, type PriceQuote } from './types'
 
@@ -38,9 +39,12 @@ async function fromYahoo(ticker: string): Promise<PriceQuote | null> {
   }
 }
 
-/** Looks a price up on the web (Bizportal -> Google Finance -> Yahoo), always returned in ILS. */
+/** Looks a price up on the web (TradingView -> Bizportal -> Google Finance -> Yahoo), always returned in ILS. */
 export async function resolveLivePrice(ticker: string): Promise<PriceQuote> {
   if (isIsraeliSecurityId(ticker)) {
+    // Free and reachable from the server, so it goes first and saves the paid scraper's credits.
+    const tv = await fetchTradingViewQuote(ticker)
+    if (tv.price) return { price: tv.price, name: tv.name, source: 'tradingview' }
     const biz = await fetchBizportalQuote(ticker)
     if (biz.price) return { price: biz.price, name: biz.name, source: 'bizportal' }
   }
