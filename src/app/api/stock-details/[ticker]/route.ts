@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAssetPrice } from "@/actions/finance";
 import { scrapeBizportalEtf } from "@/lib/scrapeBizportalEtf";
 import YahooFinance from 'yahoo-finance2';
+import { requireUser } from "@/lib/require-user";
+import { isValidTicker } from "@/lib/validation";
 
 const yf = new YahooFinance();
 
@@ -10,6 +12,15 @@ export async function GET(
   { params }: { params: Promise<{ ticker: string }> }
 ) {
   const { ticker } = await params;
+
+  // Public by default (middleware skips /api) and each call triggers outbound scraping: lock it down.
+  if (!isValidTicker(ticker)) return NextResponse.json({ error: "Invalid ticker" }, { status: 400 });
+  try {
+    await requireUser({ name: "details", max: 60 });
+  } catch (error) {
+    const limited = error instanceof Error && error.message.startsWith("Rate limit");
+    return NextResponse.json({ error: limited ? "Too many requests" : "Unauthorized" }, { status: limited ? 429 : 401 });
+  }
   
   try {
     // Get basic price data
@@ -105,7 +116,7 @@ export async function GET(
           low52Week: quote.fiftyTwoWeekLow ? quote.fiftyTwoWeekLow * usdIlsRate : undefined,
           beta: quote.beta,
           peRatio: quote.trailingPE,
-          dividendYield: quote.dividendYield ? `${(quote.dividendYield * 100).toFixed(2)}%` : undefined,
+          dividendYield: quote.dividendYield ? `${quote.dividendYield.toFixed(2)}%` : undefined,
         };
         
         try {
@@ -144,14 +155,13 @@ export async function GET(
     
     return NextResponse.json(detailData, {
       headers: {
-        'Cache-Control': 'public, max-age=300, stale-while-revalidate=60',
+        'Cache-Control': 'private, max-age=300',
       }
     });
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : "Unknown error";
-    
+    console.error("stock-details failed", error instanceof Error ? error.message : error);
     return NextResponse.json(
-      { error: errorMsg },
+      { error: "Could not load details" },
       { status: 500 }
     );
   }

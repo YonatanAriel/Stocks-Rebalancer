@@ -2,6 +2,8 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { activeManualPrice, resolveLivePrice } from '@/lib/pricing'
+import { requireUser } from '@/lib/require-user'
+import { assertNumber, assertTicker } from '@/lib/validation'
 
 type ActionResult = { ok: boolean; error?: string }
 
@@ -14,8 +16,8 @@ export interface AssetPrice {
 
 async function setManualFields(ticker: string, fields: { manual_price_override: number | null; manual_price_set_at: string | null }): Promise<ActionResult> {
   try {
-    const supabase = await createClient()
-    const { error } = await supabase.from('assets').update(fields).eq('ticker', ticker)
+    const { supabase } = await requireUser()
+    const { error } = await supabase.from('assets').update(fields).eq('ticker', assertTicker(ticker))
     return error ? { ok: false, error: error.message } : { ok: true }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -23,6 +25,11 @@ async function setManualFields(ticker: string, fields: { manual_price_override: 
 }
 
 export async function setManualPrice(securityId: string, price: number): Promise<ActionResult> {
+  try {
+    assertNumber(price, 'price', 0.000001, 1e9 - 1)
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
   return setManualFields(securityId, { manual_price_override: price, manual_price_set_at: new Date().toISOString() })
 }
 
@@ -53,6 +60,9 @@ async function readStoredPrice(ticker: string): Promise<StoredPrice> {
 
 export async function getAssetPrice(ticker: string): Promise<AssetPrice> {
   try {
+    // A public endpoint that triggers paid scraping: signed-in users only, with a per-user budget.
+    await requireUser({ name: 'price', max: 120 })
+    assertTicker(ticker)
     const stored = await readStoredPrice(ticker)
     if (stored.manual) return stored.manual
 
