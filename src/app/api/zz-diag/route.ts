@@ -10,6 +10,18 @@ async function probe(url: string, init?: RequestInit) {
     return { status: r.status, len: t.length, head: t.slice(0, 160).replace(/\s+/g, ' '), hasTicker: t.includes('1185164'), canonical: /<link rel="canonical"[^>]*>/.exec(t)?.[0] ?? null, ymlkec: i >= 0 ? t.slice(i, i + 80) : null }
   } catch (e) { return { error: String(e).slice(0, 120) } }
 }
+async function cached(url: string, init: RequestInit) {
+  try {
+    const r = await fetch(url, init)
+    const t = await r.text()
+    const id = '1185164'
+    const parts = t.split(`"${id}"`)
+    const chunks = parts.slice(1).map((p) => /"([A-Z]{3})",\s*\[([\d.]+),/.exec(p.slice(0, 500))?.slice(1, 3) ?? null)
+    const anchored = new RegExp(`\\["${id}","TLV"\\],"([^"]*)",\\d+,"([A-Z]{3})",\\[([\\d.]+),`).exec(t)?.slice(1) ?? null
+    const ctx = [...t.matchAll(new RegExp(`.{60}"${id}".{160}`, 'g'))].slice(0, 4).map((m) => m[0])
+    return { status: r.status, len: t.length, head: t.slice(0, 100), canonical: /<link rel="canonical"[^>]*>/.exec(t)?.[0] ?? null, chunks, anchored, ctx, ymlkec: /class="YMlKec fxKbKc">[^0-9]*([\d,.]+)/.exec(t)?.[1] ?? null, cur: /data-currency-code="([^"]+)"/.exec(t)?.[1] ?? null }
+  } catch (e) { return { error: String(e).slice(0, 120) } }
+}
 export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get('k') !== 'dbg-7c1e92') return new NextResponse('no', { status: 404 })
   const id = '1185164'
@@ -23,6 +35,8 @@ export async function GET(req: NextRequest) {
     bizScraper: key ? await probe(sa(biz, '&country_code=il')) : null,
     gfDirect: await probe(gf, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' } }),
     gfScraper: key ? await probe(sa(gf)) : null,
+    oldCachedGoogle: key ? await cached(sa(gf), { next: { revalidate: 60 } } as RequestInit) : null,
+    oldCachedGoogleOtherEx: key ? await cached(sa(`https://www.google.com/finance/quote/${id}:NYSE`), { next: { revalidate: 60 } } as RequestInit) : null,
     selfAlias: await probe(`https://stocks-rebalancer.vercel.app/api/etf/${id}`),
   })
 }
