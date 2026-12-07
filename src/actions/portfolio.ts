@@ -144,6 +144,7 @@ export async function deleteAsset(assetId: string) {
 
 export async function reorderAssets(assetIds: string[]) {
   const supabase = await createClient()
+  if (!Array.isArray(assetIds) || assetIds.length > 200) throw new Error('Invalid asset list.')
   
   const updates = assetIds.map((id, index) => ({
     id,

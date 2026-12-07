@@ -2,6 +2,8 @@ import { SCRAPER_PROVIDERS, type ScraperProvider } from './providers'
 
 const TIMEOUT_MS = 12_000
 const COOLDOWN_MS = 10 * 60_000
+/** No quote page is anywhere near this; refuse anything bigger instead of buffering it. */
+const MAX_HTML_CHARS = 5_000_000
 /** Statuses that mean "out of credits / blocked / bad key": skip this provider for a while. */
 const QUOTA_STATUSES = new Set([401, 402, 403, 429])
 const BROWSER_HEADERS = {
@@ -19,7 +21,7 @@ async function viaProvider(provider: ScraperProvider, key: string, target: strin
     if (QUOTA_STATUSES.has(response.status)) coolingUntil.set(provider.name, Date.now() + COOLDOWN_MS)
     if (!response.ok) return null
     const html = await response.text()
-    return isChallengePage(html) ? null : html
+    return html.length > MAX_HTML_CHARS || isChallengePage(html) ? null : html
   } catch {
     return null
   }
@@ -30,7 +32,7 @@ async function direct(target: string): Promise<string | null> {
     const response = await fetch(target, { headers: BROWSER_HEADERS, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) })
     if (!response.ok) return null
     const html = await response.text()
-    return isChallengePage(html) ? null : html
+    return html.length > MAX_HTML_CHARS || isChallengePage(html) ? null : html
   } catch {
     return null
   }

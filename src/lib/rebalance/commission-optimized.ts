@@ -3,6 +3,9 @@ import { fillByDeviation } from './greedy'
 import { toPurchases } from './targets'
 import type { Buy, CommissionRule, Purchase, RebalanceAsset } from './types'
 
+/** Trying every count is quadratic work; portfolios have a handful of buy candidates. */
+const MAX_CANDIDATE_COUNTS = 25
+
 const squaredDeviation = (p: Purchase, total: number) => {
   const pct = total > 0 ? ((p.currentValue + p.cost) / total) * 100 : 0
   return (pct - p.normalizedTargetPct) ** 2
@@ -27,7 +30,7 @@ function chooseCount(candidates: Purchase[], totalValue: number, cash: number, b
   const affordable = Math.floor(cash / breakeven)
   if (affordable === 0) return 1
   const results = []
-  for (let count = 1; count <= Math.min(affordable, candidates.length); count++) {
+  for (let count = 1; count <= Math.min(affordable, candidates.length, MAX_CANDIDATE_COUNTS); count++) {
     results.push(simulate(candidates, count, totalValue, cash, breakeven))
   }
   let best = results[0]

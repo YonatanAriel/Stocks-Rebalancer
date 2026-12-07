@@ -82,3 +82,18 @@ test('commission-optimized with a small deposit below breakeven still spends it'
   assert.ok(result.commissionOptimizedBuys.length > 0)
   assert.ok(result.commissionOptimizedLeftover < 1000)
 })
+
+test('tiny unit prices cannot hang the engine (bounded work)', () => {
+  const assets = [asset('1185164', 90, 10, 1e-9), asset('1183490', 10, 10, 1e-9)]
+  const started = performance.now()
+  const result = calculateRebalance(assets, total(assets), 1_000_000, 0.06, 2)
+  assert.ok(result)
+  assert.ok(performance.now() - started < 10_000, 'must finish quickly')
+})
+
+test('a large deposit into a 1-shekel fund is still computed exactly (not truncated)', () => {
+  const assets = [asset('5139522', 100, 1000, 1)]
+  const result = calculateRebalance(assets, total(assets), 500_000)!
+  assert.equal(result.optimalBuys[0].sharesToBuy, 500_000)
+  assert.equal(result.optimalLeftover, 0)
+})

@@ -7,6 +7,7 @@ export function rateLimited(key: string, max: number, windowMs = 60_000): boolea
   const blocked = recent.length >= max
   if (!blocked) recent.push(now)
   hits.set(key, recent)
+  if (hits.size > 5000) for (const [k, v] of hits) if (v.every((t) => now - t >= windowMs)) hits.delete(k)
   return blocked
 }
 

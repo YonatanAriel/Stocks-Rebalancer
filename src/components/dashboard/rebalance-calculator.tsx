@@ -38,9 +38,9 @@ export function RebalanceCalculator({
   commissionPercentage?: number;
   commissionMinimum?: number;
 }) {
-  const [showOptionA, setShowOptionA] = React.useState(false);
-  const [showOptionB, setShowOptionB] = React.useState(false);
-  const [showOptionC, setShowOptionC] = React.useState(false);
+  const [showOptionA, setShowOptionA] = React.useState(true);
+  const [showOptionB, setShowOptionB] = React.useState(true);
+  const [showOptionC, setShowOptionC] = React.useState(true);
   const [manualValuationsOpen, setManualValuationsOpen] = React.useState(false);
   const cashInputRef = React.useRef<HTMLInputElement>(null);
 

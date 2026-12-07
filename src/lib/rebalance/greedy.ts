@@ -5,6 +5,12 @@ interface Budget {
   totalValue: number
 }
 
+/**
+ * Units are bought one at a time, so a tiny unit price (1e-9) with real cash would loop for ages and freeze the
+ * tab. 2M steps covers any realistic deposit (e.g. a million shekels into a 1-shekel fund) and bounds the rest.
+ */
+export const MAX_FILL_STEPS = 2_000_000
+
 const buyOne = (purchase: Purchase) => {
   purchase.sharesToBuy += 1
   purchase.cost += purchase.price
@@ -13,7 +19,7 @@ const buyOne = (purchase: Purchase) => {
 /** Phase 1: repeatedly buy one unit of the position furthest below its target value. */
 export function fillByDeficit(purchases: Purchase[], { cash, totalValue }: Budget): number {
   let remaining = cash
-  for (;;) {
+  for (let step = 0; step < MAX_FILL_STEPS; step++) {
     let pick: Purchase | null = null
     let maxDeficit = -Infinity
     for (const p of purchases) {
@@ -28,6 +34,7 @@ export function fillByDeficit(purchases: Purchase[], { cash, totalValue }: Budge
     buyOne(pick)
     remaining -= pick.price
   }
+  return remaining
 }
 
 /**
@@ -41,7 +48,7 @@ export function fillByDeviation(
   fundedOnly = false
 ): number {
   let remaining = remainingCash
-  for (;;) {
+  for (let step = 0; step < MAX_FILL_STEPS; step++) {
     let pick: Purchase | null = null
     let smallest = Infinity
     for (const p of purchases) {
@@ -59,4 +66,5 @@ export function fillByDeviation(
     buyOne(pick)
     remaining -= pick.price
   }
+  return remaining
 }
