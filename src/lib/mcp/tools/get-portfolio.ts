@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { guarded } from '../guarded'
 import { loadPortfolios } from '../portfolio-store'
 import { ok } from '../results'
+import { isManualAsset } from '../valuation'
 
 const output = z.object({
   portfolios: z.array(
@@ -20,6 +21,9 @@ const output = z.object({
           status: z.enum(['ON', 'OFF']),
         })
       ),
+      manual_assets: z.array(
+        z.object({ label: z.string(), value_ils: z.number(), as_of: z.string().nullable() })
+      ),
     })
   ),
 })
@@ -30,7 +34,7 @@ export function registerGetPortfolio(server: McpServer) {
     {
       title: 'Get portfolio',
       description:
-        "Read-only. The signed-in user's portfolios and holdings (ticker, name, units, target %, ON/OFF status). No prices or values - use get_rebalance for those.",
+        "Read-only. The signed-in user's portfolios and holdings (ticker, name, units, target %, ON/OFF status). Also lists manual assets (pension, keren hishtalmut...) with their typed-in values. No live prices - use get_prices / get_rebalance, or get_net_worth for total money.",
       inputSchema: z.strictObject({}),
       outputSchema: output,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -43,7 +47,10 @@ export function registerGetPortfolio(server: McpServer) {
           currency: p.currency,
           commission_percentage: p.commission_percentage,
           commission_minimum: p.commission_minimum,
-          assets: p.assets.map((a) => ({
+          manual_assets: p.assets
+            .filter(isManualAsset)
+            .map((a) => ({ label: a.name ?? 'Manual asset', value_ils: a.manual_value ?? 0, as_of: a.manual_value_at })),
+          assets: p.assets.filter((a) => !isManualAsset(a)).map((a) => ({
             ticker: a.ticker,
             name: a.name,
             units: a.shares_owned,

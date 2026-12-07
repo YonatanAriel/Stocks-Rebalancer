@@ -35,7 +35,7 @@ function AssetRow({
   onDragOver,
   onDrop
 }: { 
-  asset: AssetWithValue & { priceSource?: 'manual' | 'scraped' }, 
+  asset: AssetWithValue & { priceSource?: 'manual' | 'scraped' | 'stale' }, 
   name?: string,
   totalValue: number, 
   onEdit: (a: Asset) => void,
@@ -52,6 +52,8 @@ function AssetRow({
   const currentPct = totalValue > 0 ? ((asset.currentValue || 0) / totalValue) * 100 : 0;
   const diff = currentPct - asset.target_percentage;
   const isManualPrice = asset.priceSource === 'manual';
+  const isStalePrice = asset.priceSource === 'stale';
+  const staleTitle = isStalePrice ? `Live price unavailable. Showing the last known price${asset.staleAsOf ? ` from ${new Date(asset.staleAsOf).toLocaleString()}` : ''}.` : undefined;
   
   let pricePerSlice = asset.price;
   let isEstimated = false;
@@ -99,6 +101,7 @@ function AssetRow({
           </div>
           {isEstimated && <span className="text-[8px] text-orange-400 font-black uppercase tracking-widest italic mt-0.5">estimated</span>}
           {isManualPrice && <span className="text-[8px] text-primary font-black uppercase tracking-widest mt-0.5">manual</span>}
+          {isStalePrice && <span title={staleTitle} className="text-[8px] text-orange-400 font-black uppercase tracking-widest mt-0.5">stale</span>}
         </div>
         <div className="text-right text-sm font-black font-mono text-muted-foreground">{asset.shares_owned}</div>
         <div className="text-right flex flex-col items-end">
@@ -108,6 +111,7 @@ function AssetRow({
             )}
           </div>
           {isManualPrice && <span className="text-[8px] text-primary font-black uppercase tracking-widest mt-0.5">manual</span>}
+          {isStalePrice && <span title={staleTitle} className="text-[8px] text-orange-400 font-black uppercase tracking-widest mt-0.5">stale</span>}
         </div>
         <div className="flex justify-end gap-2 z-40">
           <button 
@@ -181,6 +185,7 @@ function AssetRow({
               )}
             </div>
             {isManualPrice && <span className="text-[7px] text-primary font-black uppercase tracking-widest">manual</span>}
+            {isStalePrice && <span title={staleTitle} className="text-[7px] text-orange-400 font-black uppercase tracking-widest">stale</span>}
           </div>
 
           
@@ -231,6 +236,7 @@ function AssetRow({
             </span>
             {isEstimated && <span className="text-[7px] text-orange-400 italic">est</span>}
             {isManualPrice && <span className="text-[7px] text-primary">manual</span>}
+            {isStalePrice && <span title={staleTitle} className="text-[7px] text-orange-400">stale</span>}
           </div>
           
           <div className="flex flex-col">

@@ -6,7 +6,7 @@ import { loadPortfolio } from '../portfolio-store'
 import { fail, ok } from '../results'
 import { round } from '../round'
 import { portfolioNameSchema } from '../schemas'
-import { isActive, missingPrices, priceAssets, toRebalanceAssets, totalValue } from '../valuation'
+import { isActive, isManualAsset, missingPrices, priceAssets, toRebalanceAssets, totalValue } from '../valuation'
 import { buildPositions } from './position-report'
 
 const output = z.object({
@@ -52,7 +52,7 @@ export function registerGetRebalance(server: McpServer) {
       const active = portfolio.assets.filter(isActive)
       if (active.length === 0) return fail('The portfolio has no ON holdings.')
 
-      const priced = await priceAssets(active)
+      const priced = await priceAssets(active, { allowStale: true })
       const missing = missingPrices(priced)
       if (missing.length > 0) return fail(`Price unavailable for: ${missing.join(', ')}. No allocation was computed.`)
 
@@ -60,6 +60,9 @@ export function registerGetRebalance(server: McpServer) {
       const total = totalValue(assets)
       const targetSum = active.reduce((sum, a) => sum + a.target_percentage, 0)
       const notes: string[] = []
+      for (const a of priced.filter((p) => p.source === 'last_known')) {
+        notes.push(`${a.ticker}: no live price, using the last known price from ${a.staleAsOf ?? 'an earlier date'} (stale).`)
+      }
       if (Math.round(targetSum * 100) !== 10000) notes.push(`Targets add up to ${round(targetSum)}%, so they were rescaled to 100%.`)
 
       return ok({
@@ -69,7 +72,7 @@ export function registerGetRebalance(server: McpServer) {
         usd_ils_rate: round((await getUsdIlsRate()).rate, 4),
         target_sum_pct: round(targetSum),
         positions: buildPositions(priced, assets, total),
-        excluded_tickers: portfolio.assets.filter((a) => !isActive(a)).map((a) => a.ticker),
+        excluded_tickers: portfolio.assets.filter((a) => !isActive(a) && !isManualAsset(a)).map((a) => a.ticker),
         notes,
       })
     })

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { randomUUID } from 'node:crypto'
 import { assertName, assertNumber, assertTicker } from '@/lib/validation'
 
 export async function createPortfolio(name: string, currency: string = 'ILS', commissionPercentage: number = 0, commissionMinimum: number = 0) {
@@ -184,6 +185,64 @@ export async function updateCommissionSettings(portfolioId: string, commissionPe
 
   if (error) throw new Error(error.message)
   
+  revalidatePath('/dashboard')
+  return data
+}
+
+
+/** Manual assets (pension, keren hishtalmut...): a typed-in value. Never priced, never ON, no rebalancing target. */
+export async function addManualAsset(portfolioId: string, label: string, valueIls: number) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Unauthorized')
+  const cleanLabel = assertName(label, 80)
+  if (!cleanLabel || !cleanLabel.trim()) throw new Error('Invalid label.')
+  assertNumber(valueIls, 'value', 0, 1e11)
+
+  const { data, error } = await supabase
+    .from('assets')
+    .insert([{
+      portfolio_id: portfolioId,
+      ticker: `M-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
+      name: cleanLabel.trim(),
+      kind: 'manual',
+      shares_owned: 1,
+      target_percentage: 0,
+      is_active: false,
+      manual_value: valueIls,
+      manual_value_at: new Date().toISOString(),
+    }])
+    .select()
+    .single()
+
+  if (error) throw new Error(error.message)
+  revalidatePath('/dashboard')
+  return data
+}
+
+export async function updateManualAsset(assetId: string, updates: { label?: string; valueIls?: number }) {
+  const supabase = await createClient()
+  const fields: Record<string, unknown> = {}
+  if (updates.label !== undefined) {
+    const label = assertName(updates.label, 80)
+    if (!label || !label.trim()) throw new Error('Invalid label.')
+    fields.name = label.trim()
+  }
+  if (updates.valueIls !== undefined) {
+    fields.manual_value = assertNumber(updates.valueIls, 'value', 0, 1e11)
+    fields.manual_value_at = new Date().toISOString()
+  }
+  if (Object.keys(fields).length === 0) throw new Error('Nothing to update.')
+
+  const { data, error } = await supabase
+    .from('assets')
+    .update(fields)
+    .eq('id', assetId)
+    .eq('kind', 'manual')
+    .select()
+    .single()
+
+  if (error) throw new Error(error.message)
   revalidatePath('/dashboard')
   return data
 }

@@ -9,16 +9,23 @@ const SB = `http://127.0.0.1:${SB_PORT}`, ISS = `${SB}/auth/v1`, APP = `http://1
 const { publicKey, privateKey } = await generateKeyPair('ES256')
 const other = await generateKeyPair('ES256')   // attacker's key
 const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' }
-const U = Object.fromEntries(['A', 'B', 'D', 'E'].map((x, i) => [x, `00000000-0000-0000-0000-00000000000${i + 1}`]))
+const U = Object.fromEntries(['A', 'B', 'D', 'E', 'F'].map((x, i) => [x, `00000000-0000-0000-0000-00000000000${i + 1}`]))
 
 const now = new Date().toISOString()   // manual prices set "now" are valid for 15 minutes, so no web lookups happen
 const asset = (ticker, shares, target, price, active = true, order = 0) => ({
   ticker, name: `${ticker} name`, shares_owned: shares, target_percentage: target, is_active: active, display_order: order,
   manual_price_override: price, manual_price_set_at: price === null ? null : now,
 })
+const manualAsset = (label, value) => ({
+  ticker: 'M-' + label.toUpperCase(), name: label, kind: 'manual', shares_owned: 1, target_percentage: 0, is_active: false, display_order: 9,
+  manual_price_override: null, manual_price_set_at: null, manual_value: value, manual_value_at: '2026-12-01T00:00:00Z',
+})
+// A security with no live source offline but a remembered price: must come back as last_known (stale)
+const staleAsset = (ticker, shares, last) => ({ ...asset(ticker, shares, 0, null, false, 1), last_price: last, last_price_at: '2026-12-05T10:00:00Z' })
 const portfolio = (name, assets, pct = 0.06, min = 2) => ({ name, currency: 'ILS', commission_percentage: pct, commission_minimum: min, assets })
 const dataFor = {
-  [U.A]: [portfolio('A-portfolio', [asset('AAA', 10, 50, 100, true, 0), asset('1185164', 20, 50, 25, true, 1), asset('OFFX', 3, 0, null, false, 2)])],
+  [U.A]: [portfolio('A-portfolio', [asset('AAA', 10, 50, 100, true, 0), asset('1185164', 20, 50, 25, true, 1), asset('OFFX', 3, 0, null, false, 2), manualAsset('Pension', 50000)])],
+  [U.F]: [portfolio('F-portfolio', [asset('DDD', 4, 100, 10), staleAsset('STALE1', 3, 7), manualAsset('Keren', 1000)])],
   [U.B]: [portfolio('B-portfolio', [asset('BBB', 2, 100, 10)])],
   [U.E]: [portfolio('E-portfolio', [asset('ZZZNOPE', 1, 100, null)])],
 }
@@ -59,7 +66,7 @@ const text = (r) => r.body?.result?.content?.[0]?.text ?? ''
 const isError = (r) => !!(r.body?.error || r.body?.result?.isError)
 const near = (a, b, eps = 0.011) => Math.abs(a - b) <= eps
 const init = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }
-const TOOLS = ['get_portfolio', 'get_prices', 'get_rebalance', 'simulate_deposit']
+const TOOLS = ['get_portfolio', 'get_prices', 'get_rebalance', 'simulate_deposit', 'get_net_worth']
 
 try {
   // --- discovery + unauthenticated access
@@ -99,7 +106,7 @@ try {
   r = await rpc(tokA, 'initialize', init);                              check('valid token initialize -> 200', r.status === 200, `status ${r.status}`)
   r = await rpc(tokA, 'tools/list')
   const tools = r.body?.result?.tools ?? []
-  check('tools/list exposes exactly the 4 read-only tools', JSON.stringify(tools.map(t => t.name).sort()) === JSON.stringify([...TOOLS].sort()), tools.map(t => t.name).join(','))
+  check('tools/list exposes exactly the 5 read-only tools', JSON.stringify(tools.map(t => t.name).sort()) === JSON.stringify([...TOOLS].sort()), tools.map(t => t.name).join(','))
   check('every tool is marked readOnly and non-destructive', tools.every(t => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false))
   check('every tool declares an output schema', tools.every(t => t.outputSchema?.type === 'object'))
   check('every input schema forbids extra properties', tools.every(t => t.inputSchema?.additionalProperties === false))
@@ -110,6 +117,7 @@ try {
   check('get_portfolio: user A gets A data only', text(r).includes('AAA') && !text(r).includes('BBB') && pa?.portfolios?.[0]?.name === 'A-portfolio')
   check('get_portfolio: text and structured content agree', JSON.stringify(JSON.parse(text(r))) === JSON.stringify(pa))
   check('get_portfolio: no manual-price fields leak', !/manual_price/.test(text(r)))
+  check('get_portfolio: manual assets are listed separately, not as holdings', pa?.portfolios?.[0]?.manual_assets?.[0]?.label === 'Pension' && pa.portfolios[0].manual_assets[0].value_ils === 50000 && !pa.portfolios[0].assets.some(a => a.ticker.startsWith('M-')))
   check("DB queried with the caller's own token (RLS applies)", restCalls.length === 1 && restCalls[0].auth === 'Bearer ' + tokA && restCalls[0].method === 'GET')
   r = await callTool(tokB, 'get_portfolio')
   check('get_portfolio: user B sees only B (cross-user isolation)', text(r).includes('BBB') && !text(r).includes('AAA'))
@@ -140,6 +148,26 @@ try {
   r = await callTool(await good(U.E), 'get_rebalance')
   check('get_rebalance: refuses to guess when a price is unavailable', isError(r) && /Price unavailable for: ZZZNOPE/.test(text(r)), text(r).slice(0, 90))
   r = await callTool(tokB, 'get_rebalance'); check('get_rebalance: user B sees only B', out(r)?.positions?.length === 1 && out(r).positions[0].ticker === 'BBB')
+
+  // --- stale prices + manual assets
+  r = await callTool(await good(U.F), 'get_prices', { tickers: ['M-KEREN'] })
+  check('get_prices: a manual asset is never looked up on the web', out(r)?.prices?.[0]?.price_ils === 1000 && out(r).prices[0].source === 'manual')
+  const tokF = await good(U.F)
+  r = await callTool(tokF, 'get_net_worth'); o = out(r)
+  const hold = (t) => o?.holdings?.find(h => h.ticker === t)
+  check('get_net_worth: stale holding falls back to the last known price and says so', hold('STALE1')?.price_ils === 7 && hold('STALE1')?.price_source === 'last_known' && hold('STALE1')?.stale_as_of === '2026-12-05T10:00:00Z', JSON.stringify(hold('STALE1')))
+  check('get_net_worth: total = holdings + manual', near(o?.holdings_ils, 61) && near(o?.manual_ils, 1000) && near(o?.total_ils, 1061) && o?.complete === true, JSON.stringify([o?.holdings_ils, o?.manual_ils, o?.total_ils]))
+  check('get_net_worth: notes flag the stale price', o?.notes?.some(n => /STALE1.*stale/.test(n)))
+  r = await callTool(tokF, 'get_prices', { tickers: ['STALE1'] })
+  check('get_prices: reports last_known with stale_as_of', out(r)?.prices?.[0]?.source === 'last_known' && out(r).prices[0].stale_as_of === '2026-12-05T10:00:00Z')
+  r = await callTool(tokF, 'get_rebalance')
+  check('get_rebalance: manual assets and OFF holdings are not part of the rebalance base', near(out(r)?.total_value_ils, 40) && !JSON.stringify(out(r)?.excluded_tickers).includes('M-'), JSON.stringify([out(r)?.total_value_ils, out(r)?.excluded_tickers]))
+  r = await callTool(tokB, 'get_net_worth'); o = out(r)
+  check('get_net_worth: user B sees only B (no manual assets -> note says pension not included)', near(o?.total_ils, 20) && o?.manual_ils === 0 && !text(r).includes('AAA') && /not included/.test(JSON.stringify(o?.notes)), JSON.stringify([o?.manual_ils, o?.total_ils]))
+  r = await callTool(await good(U.E), 'get_net_worth')
+  check('get_net_worth: marks the total incomplete when a price is missing everywhere', out(r)?.complete === false && /lower bound/.test(JSON.stringify(out(r)?.notes)))
+  r = await callTool(tokF, 'simulate_deposit', { cash_ils: 100 })
+  check('simulate_deposit: never uses stale prices for buy simulations (STALE1 is OFF, DDD manual price ok)', !isError(r))
 
   // --- simulate_deposit
   r = await callTool(tokA, 'simulate_deposit', { cash_ils: 500 }); o = out(r)

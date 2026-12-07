@@ -11,6 +11,10 @@ export interface AssetPrice {
   price: number | null
   name: string | null
   isManual?: boolean
+  /** True when no live source answered and this is the last price we saw. */
+  stale?: boolean
+  /** When the last live price was seen (only with stale). */
+  asOf?: string | null
   error?: string
 }
 
@@ -40,21 +44,47 @@ export async function clearManualPrice(securityId: string): Promise<ActionResult
 interface StoredPrice {
   manual: AssetPrice | null
   name: string | null
+  lastPrice: number | null
+  lastPriceAt: string | null
 }
+
+// Re-save the remembered price at most this often, so refreshes don't write on every call.
+const REMEMBER_EVERY_MS = 30 * 60_000
 
 async function readStoredPrice(ticker: string): Promise<StoredPrice> {
   try {
     const supabase = await createClient()
     const { data: asset } = await supabase
       .from('assets')
-      .select('manual_price_override, manual_price_set_at, name')
+      .select('manual_price_override, manual_price_set_at, name, last_price, last_price_at')
       .eq('ticker', ticker)
       .single()
     const price = activeManualPrice(asset)
     const name = asset?.name ?? null
-    return { manual: price ? { price, name, isManual: true } : null, name }
+    return {
+      manual: price ? { price, name, isManual: true } : null,
+      name,
+      lastPrice: asset?.last_price ? Number(asset.last_price) : null,
+      lastPriceAt: asset?.last_price_at ?? null,
+    }
   } catch {
-    return { manual: null, name: null }
+    return { manual: null, name: null, lastPrice: null, lastPriceAt: null }
+  }
+}
+
+/** Remembers a good live price so it can be shown (labelled stale) if every source fails later. */
+async function rememberPrice(ticker: string, price: number, stored: StoredPrice) {
+  const age = stored.lastPriceAt ? Date.now() - new Date(stored.lastPriceAt).getTime() : Infinity
+  if (stored.lastPrice === price && age < REMEMBER_EVERY_MS) return
+  try {
+    const { supabase } = await requireUser()
+    await supabase
+      .from('assets')
+      .update({ last_price: price, last_price_at: new Date().toISOString() })
+      .eq('ticker', ticker)
+      .eq('kind', 'security')
+  } catch {
+    // Remembering is best effort; never fail a price lookup because of it.
   }
 }
 
@@ -67,7 +97,13 @@ export async function getAssetPrice(ticker: string): Promise<AssetPrice> {
     if (stored.manual) return stored.manual
 
     const quote = await resolveLivePrice(ticker, stored.name)
-    if (quote.price !== null) return { price: quote.price, name: quote.name, isManual: false }
+    if (quote.price !== null) {
+      await rememberPrice(ticker, quote.price, stored)
+      return { price: quote.price, name: quote.name, isManual: false }
+    }
+    if (stored.lastPrice !== null) {
+      return { price: stored.lastPrice, name: stored.name, isManual: false, stale: true, asOf: stored.lastPriceAt }
+    }
     return { price: null, name: null, error: 'Price not found - use manual override', isManual: false }
   } catch (error) {
     return { price: null, name: null, error: error instanceof Error ? error.message : String(error), isManual: false }

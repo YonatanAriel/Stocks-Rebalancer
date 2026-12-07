@@ -9,7 +9,16 @@ export interface Asset {
   manual_price_set_at?: string | null;
   is_active?: boolean;
   display_order?: number;
+  /** 'manual' = a value the user types in (pension, keren hishtalmut...). Never priced, never rebalanced. */
+  kind?: 'security' | 'manual';
+  manual_value?: number | null;
+  manual_value_at?: string | null;
+  /** Last live price we saw, shown (labelled stale) when every price source is down. */
+  last_price?: number | null;
+  last_price_at?: string | null;
 }
+
+export type PriceOrigin = 'manual' | 'scraped' | 'stale';
 
 export interface Portfolio {
   id: string;
@@ -23,7 +32,9 @@ export interface Portfolio {
 export interface AssetWithValue extends Asset {
   price: number | null;
   currentValue: number | null;
-  priceSource?: 'manual' | 'scraped';
+  priceSource?: PriceOrigin;
+  /** ISO time of the last live price, set when priceSource is 'stale'. */
+  staleAsOf?: string | null;
 }
 
 export interface PriceMap {

@@ -1,4 +1,4 @@
-export const PRICE_SOURCES = ['manual', 'tradingview', 'bizportal', 'google', 'yahoo'] as const
+export const PRICE_SOURCES = ['manual', 'tradingview', 'bizportal', 'google', 'yahoo', 'last_known'] as const
 export type PriceSource = (typeof PRICE_SOURCES)[number]
 
 /** A unit price in ILS, or `price: null` when no source could provide one. */

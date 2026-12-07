@@ -10,7 +10,8 @@ import { RebalanceCalculator } from "@/components/dashboard/rebalance-calculator
 import { AllocationChart } from "@/components/allocation-chart";
 import { CommissionSettingsModal } from "@/components/dashboard/commission-settings-modal";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Portfolio, PriceMap, AssetWithValue, Asset } from "@/lib/types";
+import { ManualAssetsPanel } from "@/components/dashboard/manual-assets";
+import type { Portfolio, PriceMap, AssetWithValue, Asset, PriceOrigin } from "@/lib/types";
 
 export function DashboardShell({
   portfolio,
@@ -21,8 +22,13 @@ export function DashboardShell({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Manual assets (pension, keren hishtalmut...) live in their own panel and never reach pricing or rebalancing.
+  const securityAssets = useMemo(() => portfolio.assets.filter(a => a.kind !== 'manual'), [portfolio.assets]);
+  const manualAssets = useMemo(() => portfolio.assets.filter(a => a.kind === 'manual'), [portfolio.assets]);
+  const [showManual, setShowManual] = useState(false);
+  const [staleAsOf, setStaleAsOf] = useState<Record<string, string | null>>({});
   const [prices, setPrices] = useState<PriceMap>({});
-  const [priceSource, setPriceSource] = useState<Record<string, 'manual' | 'scraped'>>({});
+  const [priceSource, setPriceSource] = useState<Record<string, PriceOrigin>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [priceOverrides, setPriceOverrides] = useState<Record<string, string>>({});
   const [loadingPrices, setLoadingPrices] = useState(true);
@@ -31,11 +37,11 @@ export function DashboardShell({
   const [fetchTrigger, setFetchTrigger] = useState(0);
   const [showCalculator, setShowCalculator] = useState(false);
   const [showAllocation, setShowAllocation] = useState(false);
-  const [portfolioAssets, setPortfolioAssets] = useState(portfolio.assets);
+  const [portfolioAssets, setPortfolioAssets] = useState(() => portfolio.assets.filter(a => a.kind !== 'manual'));
   const [searchQuery, setSearchQuery] = useState("");
   const [excludedAssets, setExcludedAssets] = useState<Set<string>>(() => {
     const excluded = new Set<string>();
-    portfolio.assets.forEach(asset => {
+    portfolio.assets.filter(a => a.kind !== 'manual').forEach(asset => {
       if (asset.is_active === false) {
         excluded.add(asset.ticker);
       }
@@ -52,8 +58,8 @@ export function DashboardShell({
   }, [portfolio.commission_percentage, portfolio.commission_minimum]);
 
   useEffect(() => {
-    setPortfolioAssets(portfolio.assets);
-  }, [portfolio.assets]);
+    setPortfolioAssets(securityAssets);
+  }, [securityAssets]);
 
   const updateURL = (params: Record<string, string | null>) => {
     const current = new URLSearchParams(Array.from(searchParams.entries()));
@@ -80,7 +86,7 @@ export function DashboardShell({
   // Initialize names from portfolio data if available
   useEffect(() => {
     const initialNames: Record<string, string> = {};
-    portfolio.assets.forEach(asset => {
+    securityAssets.forEach(asset => {
       if (asset.name) initialNames[asset.ticker] = asset.name;
     });
     setNames(prev => ({ ...initialNames, ...prev }));
@@ -89,9 +95,9 @@ export function DashboardShell({
   // Initialize with manual prices from DB
   useEffect(() => {
     const initialPrices: PriceMap = {};
-    const initialSource: Record<string, 'manual' | 'scraped'> = {};
+    const initialSource: Record<string, PriceOrigin> = {};
     
-    portfolio.assets.forEach((asset: Asset) => {
+    securityAssets.forEach((asset: Asset) => {
       if (asset?.manual_price_override && asset?.manual_price_set_at) {
         const minutesAgo = (Date.now() - new Date(asset.manual_price_set_at).getTime()) / 60000;
         if (minutesAgo < 15) {
@@ -103,7 +109,7 @@ export function DashboardShell({
     
     setPrices(prev => ({ ...initialPrices, ...prev }));
     setPriceSource(prev => ({ ...initialSource, ...prev }));
-  }, [portfolio.assets]);
+  }, [securityAssets]);
 
   // Fetch all prices in full parallel and update incrementally
   const fetchPrices = useCallback(async () => {
@@ -124,8 +130,9 @@ export function DashboardShell({
           
           setPriceSource(prev => ({ 
             ...prev, 
-            [ticker]: data.isManual ? 'manual' : 'scraped' 
+            [ticker]: data.isManual ? 'manual' : data.stale ? 'stale' : 'scraped' 
           }));
+          setStaleAsOf(prev => ({ ...prev, [ticker]: data.stale ? (data.asOf ?? null) : null }));
           
           if (data.name) {
             setNames(prev => ({ ...prev, [ticker]: data.name as string }));
@@ -176,7 +183,7 @@ export function DashboardShell({
   const assetsWithValues = useMemo(() => {
     return portfolioAssets.map((asset) => {
       const price = prices[asset.ticker] ?? null;
-      const source = priceSource[asset.ticker] ?? 'scraped';
+      const source: PriceOrigin = priceSource[asset.ticker] ?? 'scraped';
       // Calculate value from price × shares
       const currentValue = price !== null ? asset.shares_owned * price : null;
         
@@ -185,9 +192,16 @@ export function DashboardShell({
         price,
         currentValue,
         priceSource: source,
-      } as AssetWithValue & { priceSource: 'manual' | 'scraped' };
+        staleAsOf: source === 'stale' ? staleAsOf[asset.ticker] ?? null : null,
+      } as AssetWithValue & { priceSource: PriceOrigin };
     });
-  }, [portfolioAssets, prices, priceSource]);
+  }, [portfolioAssets, prices, priceSource, staleAsOf]);
+
+  // Everything the user owns that has a price (ON and OFF), for the net-worth line.
+  const securitiesValue = useMemo(
+    () => assetsWithValues.reduce((sum, asset) => sum + (asset.currentValue || 0), 0),
+    [assetsWithValues]
+  );
 
   const totalValue = useMemo(() => {
     return assetsWithValues.reduce((sum, asset) => sum + (excludedAssets.has(asset.ticker) ? 0 : (asset.currentValue || 0)), 0);
@@ -296,8 +310,8 @@ export function DashboardShell({
           </div>
 
           
-          <div className="hidden portfolio:flex min-h-0 flex-col overflow-hidden">
-            <Card className="bg-background/40 border-border rounded-none shadow-xl border-t-4 border-primary backdrop-blur-xl flex flex-col h-full overflow-hidden">
+          <div className="hidden portfolio:flex min-h-0 flex-col gap-4 overflow-hidden">
+            <Card className="bg-background/40 border-border rounded-none shadow-xl border-t-4 border-primary backdrop-blur-xl flex flex-col flex-1 min-h-0 overflow-hidden">
             <CardHeader className="flex-shrink-0 p-6 border-b border-border bg-white/[0.01]">
               <CardTitle className="text-sm font-black uppercase tracking-widest text-primary font-heading">Target Allocation</CardTitle>
             </CardHeader>
@@ -316,8 +330,36 @@ export function DashboardShell({
               />
             </CardContent>
           </Card>
+          <Card className="bg-background/40 border-border rounded-none shadow-xl border-t-4 border-primary backdrop-blur-xl flex flex-col max-h-[55%] flex-shrink-0 overflow-hidden">
+            <CardHeader className="flex-shrink-0 p-4 border-b border-border bg-white/[0.01]">
+              <CardTitle className="text-sm font-black uppercase tracking-widest text-primary font-heading">Net worth &amp; manual assets</CardTitle>
+            </CardHeader>
+            <CardContent className="flex-1 overflow-y-auto custom-scrollbar p-4">
+              <ManualAssetsPanel portfolioId={portfolio.id} assets={manualAssets} securitiesValue={securitiesValue} />
+            </CardContent>
+          </Card>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setShowManual(true)}
+        className="portfolio:hidden fixed bottom-4 right-4 z-40 border border-primary/50 bg-background/90 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-primary shadow-xl backdrop-blur"
+      >
+        Net worth ₪{(securitiesValue + manualAssets.reduce((s, a) => s + (a.manual_value ?? 0), 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+      </button>
+
+      {showManual && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setShowManual(false)}>
+          <div className="max-h-[90vh] w-full max-w-md mx-4 overflow-y-auto bg-background border border-border p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-black uppercase tracking-[0.2em] text-primary font-heading">Net worth &amp; manual</h2>
+              <button type="button" onClick={() => setShowManual(false)} className="border border-border p-2 hover:text-primary"><X className="h-4 w-4" /></button>
+            </div>
+            <ManualAssetsPanel portfolioId={portfolio.id} assets={manualAssets} securitiesValue={securitiesValue} />
+          </div>
+        </div>
+      )}
 
       {showCalculator && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm pointer-events-auto" onClick={() => {
@@ -367,7 +409,7 @@ export function DashboardShell({
             </div>
             <div className="p-4 mobile:p-8">
               <RebalanceCalculator
-                assets={portfolio.assets}
+                assets={securityAssets}
                 assetsWithValues={assetsWithValues}
                 totalValue={totalValue}
                 prices={prices}

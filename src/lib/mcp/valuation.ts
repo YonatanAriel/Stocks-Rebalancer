@@ -5,16 +5,29 @@ import type { StoredAsset } from './portfolio-store'
 export interface PricedAsset extends StoredAsset {
   price: number | null
   source: PriceSource | null
+  /** When the remembered price was last live (only with source 'last_known'). */
+  staleAsOf?: string | null
 }
 
-/** Prices every asset: a fresh manual override wins, otherwise the live lookup. */
-export async function priceAssets(assets: StoredAsset[]): Promise<PricedAsset[]> {
-  const needLive = assets.filter((a) => activeManualPrice(a) === null).map(({ ticker, name }) => ({ ticker, name }))
+export const isManualAsset = (asset: StoredAsset) => asset.kind === 'manual'
+
+/**
+ * Prices every asset. Manual assets use their typed-in value and are never looked up. Otherwise a fresh manual
+ * override wins, then the live lookup; with `allowStale` the last remembered live price is the final fallback.
+ */
+export async function priceAssets(assets: StoredAsset[], opts: { allowStale?: boolean } = {}): Promise<PricedAsset[]> {
+  const needLive = assets
+    .filter((a) => !isManualAsset(a) && activeManualPrice(a) === null)
+    .map(({ ticker, name }) => ({ ticker, name }))
   const live = await resolvePrices(needLive)
   return assets.map((asset) => {
+    if (isManualAsset(asset)) return { ...asset, price: asset.manual_value, source: 'manual' as const }
     const manual = activeManualPrice(asset)
     if (manual !== null) return { ...asset, price: manual, source: 'manual' as const }
     const quote = live.get(asset.ticker)
+    if (quote?.price == null && opts.allowStale && asset.last_price) {
+      return { ...asset, price: asset.last_price, source: 'last_known' as const, staleAsOf: asset.last_price_at }
+    }
     return { ...asset, name: asset.name ?? quote?.name ?? null, price: quote?.price ?? null, source: quote?.source ?? null }
   })
 }

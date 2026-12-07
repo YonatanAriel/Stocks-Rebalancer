@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server'
+import { registerGetNetWorth } from './get-net-worth'
 import { registerGetPortfolio } from './get-portfolio'
 import { registerGetPrices } from './get-prices'
 import { registerGetRebalance } from './get-rebalance'
@@ -10,4 +11,5 @@ export function registerTools(server: McpServer) {
   registerGetPrices(server)
   registerGetRebalance(server)
   registerSimulateDeposit(server)
+  registerGetNetWorth(server)
 }

@@ -9,6 +9,12 @@ export interface StoredAsset {
   display_order: number
   manual_price_override: number | null
   manual_price_set_at: string | null
+  /** 'manual' = typed-in value (pension, keren hishtalmut...): never priced, never rebalanced. */
+  kind: 'security' | 'manual'
+  manual_value: number | null
+  manual_value_at: string | null
+  last_price: number | null
+  last_price_at: string | null
 }
 
 export interface StoredPortfolio {
@@ -21,7 +27,7 @@ export interface StoredPortfolio {
 
 const MAX_PORTFOLIOS = 20
 const COLUMNS = `name, currency, commission_percentage, commission_minimum,
-  assets(ticker, name, shares_owned, target_percentage, is_active, display_order, manual_price_override, manual_price_set_at)`
+  assets(ticker, name, shares_owned, target_percentage, is_active, display_order, manual_price_override, manual_price_set_at, kind, manual_value, manual_value_at, last_price, last_price_at)`
 
 const byDisplayOrder = (a: StoredAsset, b: StoredAsset) => (a.display_order ?? 0) - (b.display_order ?? 0)
 
@@ -33,7 +39,17 @@ export async function loadPortfolios(supabase: SupabaseClient): Promise<StoredPo
     .order('created_at', { ascending: true })
     .limit(MAX_PORTFOLIOS)
   if (error) throw new Error(error.message)
-  return ((data ?? []) as StoredPortfolio[]).map((p) => ({ ...p, assets: [...(p.assets ?? [])].sort(byDisplayOrder) }))
+  return ((data ?? []) as StoredPortfolio[]).map((p) => ({
+    ...p,
+    assets: [...(p.assets ?? [])]
+      .map((a) => ({
+        ...a,
+        kind: a.kind ?? 'security',
+        manual_value: a.manual_value == null ? null : Number(a.manual_value),
+        last_price: a.last_price == null ? null : Number(a.last_price),
+      }))
+      .sort(byDisplayOrder),
+  }))
 }
 
 /** One portfolio by name (case-insensitive), or the first one when no name is given. */

@@ -14,7 +14,7 @@ interface AssetAllocation {
   name?: string;
   targetPct: number;
   currentPct: number;
-  priceSource?: 'manual' | 'scraped';
+  priceSource?: 'manual' | 'scraped' | 'stale';
 }
 
 const COLORS = [
@@ -150,6 +150,9 @@ export function AllocationChart({
                 </div>
                 {a.priceSource === 'manual' && (
                   <span className="text-[8px] text-primary font-black uppercase tracking-widest">manual</span>
+                )}
+                {a.priceSource === 'stale' && (
+                  <span className="text-[8px] text-orange-400 font-black uppercase tracking-widest">stale</span>
                 )}
               </div>
             </div>
