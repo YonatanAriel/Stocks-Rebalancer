@@ -17,10 +17,16 @@ export function candidateExchanges(ticker: string): string[] {
   return [/^\d+$/.test(ticker) ? 'TLV' : 'NASDAQ', 'NYSE', 'NYSEARCA', 'NYSEAMERICAN', 'BATS', 'TLV']
 }
 
-/** Google serves a generic page when the exchange is wrong; only the right page names the ticker. */
+const quoteBlock = (ticker: string, exchange: string) =>
+  new RegExp(`\\["${escapeRegExp(ticker)}","${exchange}"\\],"([^"]*)",\\d+,"([A-Z]{3})",\\[([\\d.]+),`)
+
+/**
+ * Google serves a generic page when the exchange is wrong. The right page either names the quote in its
+ * canonical link or (some responses carry no canonical at all) contains the exact ticker/exchange price block.
+ */
 export function isPageForQuote(html: string, ticker: string, exchange: string): boolean {
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? ''
-  return canonical.includes(`/quote/${ticker}:${exchange}`)
+  return canonical.includes(`/quote/${ticker}:${exchange}`) || quoteBlock(ticker, exchange).test(html)
 }
 
 export function parseQuotePage(html: string, ticker: string, exchange: string): GoogleQuote {
@@ -28,9 +34,7 @@ export function parseQuotePage(html: string, ticker: string, exchange: string): 
   const name = nameMatch ? nameMatch[1] : null
 
   // Anchor on the exact ["TICKER","EXCHANGE"],"name",n,"CUR",[price block so unrelated arrays (dates) can't match.
-  const anchored = html.match(
-    new RegExp(`\\["${escapeRegExp(ticker)}","${exchange}"\\],"([^"]*)",\\d+,"([A-Z]{3})",\\[([\\d.]+),`)
-  )
+  const anchored = html.match(quoteBlock(ticker, exchange))
   if (anchored) return { currency: anchored[2], price: parseFloat(anchored[3]), name }
 
   const loose = html.match(new RegExp(`\\["${escapeRegExp(ticker)}:[^"]+",([\\d.]+)`))

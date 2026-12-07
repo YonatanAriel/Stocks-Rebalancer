@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseUnitValueIls } from '@/lib/pricing/bizportal'
+import { fetchBizportalQuote, parseUnitValueIls } from '@/lib/pricing/bizportal'
 import { candidateExchanges, isPageForQuote, parseQuotePage } from '@/lib/pricing/google-finance'
 import { activeManualPrice } from '@/lib/pricing/manual'
 
@@ -46,4 +46,29 @@ test('manual price only counts for 15 minutes', () => {
   assert.equal(activeManualPrice(stale, now), null)
   assert.equal(activeManualPrice({ manual_price_override: null, manual_price_set_at: null }, now), null)
   assert.equal(activeManualPrice(undefined, now), null)
+})
+
+// Regression: some Google responses for Israeli ids carry no canonical link; the old strict check rejected them.
+test('google: a page without canonical is accepted when it holds the exact quote block', () => {
+  const page = '<div class="zz3gNc">Invesco MSCI World</div>[["1185164","TLV"],"/g/1",3,"ILA",[50060,1,1]]'
+  assert.equal(isPageForQuote(page, '1185164', 'TLV'), true)
+  assert.equal(parseQuotePage(page, '1185164', 'TLV').price, 50060)
+  assert.equal(isPageForQuote('<title>Google Finance</title>1185164', '1185164', 'TLV'), false)
+})
+
+// Regression: price lookups must not hit the paid scraper on every call.
+test('bizportal: successes are cached, failures are retried', async () => {
+  let calls = 0
+  const ok = (async () => (calls++, { unitValueText: '50,060', name: 'Fund' })) as never
+  const first = await fetchBizportalQuote('9000001', ok)
+  const second = await fetchBizportalQuote('9000001', ok)
+  assert.equal(first.price, 500.6)
+  assert.deepEqual(second, first)
+  assert.equal(calls, 1)
+
+  let failures = 0
+  const bad = (async () => { failures++; throw new Error('403') }) as never
+  await fetchBizportalQuote('9000002', bad)
+  await fetchBizportalQuote('9000002', bad)
+  assert.equal(failures, 2)
 })
