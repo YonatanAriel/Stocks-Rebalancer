@@ -1,5 +1,6 @@
 // TEMPORARY diagnostics - removed right after use.
 import { NextRequest, NextResponse } from 'next/server'
+import { getAssetPrice as oldGet } from './old'
 export const dynamic = 'force-dynamic'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 async function probe(url: string, init?: RequestInit) {
@@ -37,6 +38,7 @@ export async function GET(req: NextRequest) {
     gfScraper: key ? await probe(sa(gf)) : null,
     oldCachedGoogle: key ? await cached(sa(gf), { next: { revalidate: 60 } } as RequestInit) : null,
     oldCachedGoogleOtherEx: key ? await cached(sa(`https://www.google.com/finance/quote/${id}:NYSE`), { next: { revalidate: 60 } } as RequestInit) : null,
+    oldCode: { '1185164': await oldGet('1185164'), '1183490': await oldGet('1183490') },
     selfAlias: await probe(`https://stocks-rebalancer.vercel.app/api/etf/${id}`),
   })
 }
