@@ -121,7 +121,7 @@ async function getPriceFromBizportal(ticker: string): Promise<{ price: number | 
 
 async function getPriceFromGoogleFinance(ticker: string): Promise<{ price: number | null; currency: string | null; name: string | null }> {
   try {
-    const exchanges = [/^\d+$/.test(ticker) ? 'TLV' : 'NASDAQ', 'NYSE', 'TLV'];
+    const exchanges = [/^\d+$/.test(ticker) ? 'TLV' : 'NASDAQ', 'NYSE', 'NYSEARCA', 'NYSEAMERICAN', 'BATS', 'TLV'];
     let text = '';
     let foundExchange = '';
 
@@ -147,10 +147,13 @@ async function getPriceFromGoogleFinance(ticker: string): Promise<{ price: numbe
       
       if (response.ok) {
         text = await response.text();
-        if (text.includes(ticker)) {
+        // Google returns a generic page (canonical without the ticker) when the exchange is wrong
+        const canonical = text.match(/<link rel="canonical" href="([^"]+)"/)?.[1] || '';
+        if (canonical.includes(`/quote/${ticker}:${ex}`)) {
           foundExchange = ex;
           break;
         }
+        text = '';
       }
     }
 
@@ -159,13 +162,11 @@ async function getPriceFromGoogleFinance(ticker: string): Promise<{ price: numbe
     const nameMatch = text.match(/<div class="zz3gNc">([^<]+)<\/div>/) || text.match(/<div class="yf_ticker_name">([^<]+)<\/div>/);
     const name = nameMatch ? nameMatch[1] : null;
 
-    const parts = text.split(`"${ticker}"`);
-    for (let i = 1; i < parts.length; i++) {
-      const chunk = parts[i].substring(0, 500);
-      const curMatch = chunk.match(/"([A-Z]{3})",\s*\[([\d.]+),/);
-      if (curMatch) {
-        return { currency: curMatch[1], price: parseFloat(curMatch[2]), name };
-      }
+    // Anchor on the exact ["TICKER","EXCHANGE"],"name",n,"CUR",[price block so unrelated arrays (e.g. dates) can't match
+    const escTicker = ticker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const quoteMatch = text.match(new RegExp(`\\["${escTicker}","${foundExchange}"\\],"([^"]*)",\\d+,"([A-Z]{3})",\\[([\\d.]+),`));
+    if (quoteMatch) {
+      return { currency: quoteMatch[2], price: parseFloat(quoteMatch[3]), name };
     }
 
     const jsonMatch = text.match(new RegExp(`\\[\\"${ticker}\\:[^\\"]+\\",([\\d.]+)`));
