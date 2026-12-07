@@ -181,7 +181,7 @@ Required variables:
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 NEXT_PUBLIC_APP_URL=http://localhost:3000
-SCRAPER_API_KEY=your_scraper_api_key
+SCRAPER_API_KEY=your_scraper_api_key   # optional; also SCRAPINGANT_API_KEY, SCRAPEDO_TOKEN, SCRAPINGBEE_API_KEY
 ```
 
 4. **Set up database schema**
@@ -331,8 +331,14 @@ NEXT_PUBLIC_APP_URL=https://stocks-rebalancer.vercel.app
 
 ## Troubleshooting
 
+### How Israeli prices are found
+For a TASE number the app tries, in order: TradingView (free; Israeli-issued funds via the ISIN derived from the number, foreign-issued ones like Irish UCITS ETFs via their stored name), then Bizportal through the scraping APIs below, then Google Finance and Yahoo. Funds TradingView doesn't carry (e.g. money-market funds) need a scraping API, because Bizportal blocks server IPs.
+
+Scraping APIs are optional, each used only if its variable is set, tried in this order, and skipped for 10 minutes after they run out of credits: `SCRAPER_API_KEY` (ScraperAPI), `SCRAPINGANT_API_KEY` (ScrapingAnt, free 10,000 credits/month), `SCRAPEDO_TOKEN` (Scrape.do, free 1,000/month), `SCRAPINGBEE_API_KEY` (ScrapingBee, 1,000 trial credits). Only public page URLs are sent to them.
+
 ### Prices returning 0 or failing
-- Ensure `SCRAPER_API_KEY` is active and has remaining credits.
+- Give the asset its full fund name (the app stores it when you add it); foreign-issued TASE funds are matched by name.
+- If the funds are not on TradingView, make sure at least one scraping API key above is active and has credits.
 - Check if the security ticker is valid (Israeli: 6-8 digits, International: Yahoo symbol).
 - Bizportal may require an IL-based proxy (handled automatically if using ScraperAPI).
 

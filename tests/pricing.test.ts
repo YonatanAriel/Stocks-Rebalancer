@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseScanRow } from '@/lib/pricing/tradingview'
-import { TASE_TRADINGVIEW_SYMBOLS } from '@/lib/pricing/tase-symbols'
+import { normalizeFundName, parseScanRow, pickByName, searchTerm } from '@/lib/pricing/tradingview'
+import { israeliIsin } from '@/lib/pricing/israeli-isin'
 import { fetchBizportalQuote, parseUnitValueIls } from '@/lib/pricing/bizportal'
 import { candidateExchanges, isPageForQuote, parseQuotePage } from '@/lib/pricing/google-finance'
 import { activeManualPrice } from '@/lib/pricing/manual'
@@ -83,7 +83,57 @@ test('tradingview: agorot become ILS and bad rows are rejected', () => {
   assert.equal(parseScanRow(undefined).price, null)
 })
 
-test('tradingview: the two active funds are mapped', () => {
-  assert.equal(TASE_TRADINGVIEW_SYMBOLS['1185164'], 'TASE:IN.FF7')
-  assert.equal(TASE_TRADINGVIEW_SYMBOLS['1183490'], 'TASE:IN.FF6')
+test('israeli isin: derived from the TASE number (known real pairs)', () => {
+  assert.equal(israeliIsin('1146471'), 'IL0011464711') // KSM ETF (4D) S&P 500
+  assert.equal(israeliIsin('5139522'), 'IL0051395221')
+  assert.equal(israeliIsin('NVDA'), null)
+})
+
+test('tradingview: names match ignoring case/acc suffixes, and ambiguity is never guessed', () => {
+  assert.equal(normalizeFundName('INVESCO MSCI WORLD UCITS ETF ACC'), normalizeFundName('Invesco MSCI World UCITS ETF'))
+  assert.equal(normalizeFundName('ISHARES CORE MSCI EUROPE UCITS ETF EUR'), normalizeFundName('iShares Core MSCI Europe UCITS ETF EUR (Acc)'))
+  const rows = [{ d: ['Invesco MSCI World UCITS ETF', 49550, 'ILA'] as [string, number, string] }, { d: ['Invesco MSCI World ESG UCITS ETF', 1, 'ILA'] as [string, number, string] }]
+  assert.equal(pickByName(rows, 'INVESCO MSCI WORLD UCITS ETF ACC'), rows[0])
+  assert.equal(pickByName([rows[0], rows[0]], 'Invesco MSCI World UCITS ETF'), undefined)
+  assert.equal(pickByName(rows, 'Invesco MSCI'), undefined)
+})
+
+test('tradingview: search term survives punctuation such as S&P', () => {
+  assert.equal(searchTerm('ISHARES CORE S&P 500 UCITS ETF'), 'p 500 ucits etf')
+  assert.equal(searchTerm('Invesco MSCI World UCITS ETF'), 'invesco msci world ucits etf')
+})
+
+// Scraper fallbacks: provider chain, cool-down after quota errors, HTTPS only.
+import { fetchHtml, resetScraperCooldowns } from '@/lib/scrapers/fetch-html'
+import { SCRAPER_PROVIDERS } from '@/lib/scrapers/providers'
+
+test('scrapers: every provider URL is https and carries the target as an encoded parameter', () => {
+  for (const provider of SCRAPER_PROVIDERS) {
+    const url = provider.requestUrl('https://www.bizportal.co.il/x?a=1&b=2', 'KEY')
+    assert.ok(url.startsWith('https://'), provider.name)
+    assert.ok(url.includes(encodeURIComponent('https://www.bizportal.co.il/x?a=1&b=2')), provider.name)
+  }
+})
+
+test('scrapers: falls over to the next provider when the first is out of credits, then cools it down', async () => {
+  resetScraperCooldowns()
+  const hits: string[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    hits.push(new URL(url).host)
+    if (url.includes('scraperapi.com')) return new Response('You have exhausted the API Credits', { status: 403 })
+    return new Response('<html>' + 'ok '.repeat(10) + '</html>', { status: 200 })
+  }) as typeof fetch
+  try {
+    const env = { SCRAPER_API_KEY: 'a', SCRAPINGANT_API_KEY: 'b' }
+    assert.match((await fetchHtml('https://x.test/p', env)) ?? '', /ok/)
+    assert.deepEqual(hits, ['api.scraperapi.com', 'api.scrapingant.com'])
+    hits.length = 0
+    await fetchHtml('https://x.test/p', env)
+    assert.deepEqual(hits, ['api.scrapingant.com']) // scraperapi is skipped while cooling down
+  } finally {
+    globalThis.fetch = realFetch
+    resetScraperCooldowns()
+  }
 })

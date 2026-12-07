@@ -30,7 +30,12 @@ export async function clearManualPrice(securityId: string): Promise<ActionResult
   return setManualFields(securityId, { manual_price_override: null, manual_price_set_at: null })
 }
 
-async function readManualPrice(ticker: string): Promise<AssetPrice | null> {
+interface StoredPrice {
+  manual: AssetPrice | null
+  name: string | null
+}
+
+async function readStoredPrice(ticker: string): Promise<StoredPrice> {
   try {
     const supabase = await createClient()
     const { data: asset } = await supabase
@@ -39,18 +44,19 @@ async function readManualPrice(ticker: string): Promise<AssetPrice | null> {
       .eq('ticker', ticker)
       .single()
     const price = activeManualPrice(asset)
-    return price ? { price, name: asset?.name ?? null, isManual: true } : null
+    const name = asset?.name ?? null
+    return { manual: price ? { price, name, isManual: true } : null, name }
   } catch {
-    return null
+    return { manual: null, name: null }
   }
 }
 
 export async function getAssetPrice(ticker: string): Promise<AssetPrice> {
   try {
-    const manual = await readManualPrice(ticker)
-    if (manual) return manual
+    const stored = await readStoredPrice(ticker)
+    if (stored.manual) return stored.manual
 
-    const quote = await resolveLivePrice(ticker)
+    const quote = await resolveLivePrice(ticker, stored.name)
     if (quote.price !== null) return { price: quote.price, name: quote.name, isManual: false }
     return { price: null, name: null, error: 'Price not found - use manual override', isManual: false }
   } catch (error) {

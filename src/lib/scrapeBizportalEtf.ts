@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import { fetchHtml } from "./scrapers/fetch-html";
 
 export type BizportalEtfSnapshot = {
   securityId: string;
@@ -94,83 +95,11 @@ function collectLabelValuePairs($: cheerio.CheerioAPI) {
   return result;
 }
 
-export async function scrapeBizportalEtf(
-  securityId: string
-): Promise<BizportalEtfSnapshot> {
-  const fetchStartTime = Date.now();
-  
-  const scraperApiKey = process.env.SCRAPER_API_KEY;
-  
-  const urls = [
-    { url: `https://www.bizportal.co.il/tradedfund/quote/profile/${securityId}`, type: 'ETF' },
-    { url: `https://www.bizportal.co.il/mutualfunds/quote/profile/${securityId}`, type: 'Mutual Fund' },
-  ];
-
-  let html = "";
-  let lastError: Error | null = null;
-  let successUrl = "";
-
-  for (const { url: sourceUrl, type } of urls) {
-    const urlStartTime = Date.now();
-    
-    try {
-      let fetchUrl: string;
-      let fetchOptions: RequestInit;
-      
-      // Try ScraperAPI first if key is available
-      if (scraperApiKey) {
-        fetchUrl = `http://api.scraperapi.com?api_key=${scraperApiKey}&url=${encodeURIComponent(sourceUrl)}&country_code=il`;
-        fetchOptions = {
-          method: 'GET',
-          cache: 'no-store' as RequestCache,
-        };
-
-        try {
-          const res = await fetch(fetchUrl, fetchOptions);
-
-          if (res.ok) {
-            html = await res.text();
-            successUrl = sourceUrl;
-            break;
-          }
-        } catch (scraperError) {
-          // Fall through to direct fetch
-        }
-      }
-
-      // Fallback to direct fetch
-      fetchUrl = sourceUrl;
-      fetchOptions = {
-        headers: {
-          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "accept-language": "he-IL,he;q=0.9,en;q=0.8",
-          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "referer": "https://www.bizportal.co.il/",
-        },
-        cache: 'no-store' as RequestCache,
-      };
-
-      const res = await fetch(fetchUrl, fetchOptions);
-
-      if (!res.ok) {
-        lastError = new Error(`Bizportal request failed: ${res.status}`);
-        continue;
-      }
-
-      html = await res.text();
-      successUrl = sourceUrl;
-      break;
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-      continue;
-    }
-  }
-
-  if (!html) {
-    throw lastError || new Error("Failed to fetch from Bizportal");
-  }
-
-  const sourceUrl = successUrl || urls[0].url;
+function parseSnapshot(
+  securityId: string,
+  sourceUrl: string,
+  html: string
+): BizportalEtfSnapshot {
   const $ = cheerio.load(html);
 
   const rawPairs = collectLabelValuePairs($);
@@ -224,8 +153,6 @@ export async function scrapeBizportalEtf(
     rawPairs["שארפ"] ||
     null;
 
-  const totalDuration = Date.now() - fetchStartTime;
-
   return {
     securityId,
     sourceUrl,
@@ -242,4 +169,24 @@ export async function scrapeBizportalEtf(
     sharpeRatioText,
     rawPairs,
   };
+}
+
+export async function scrapeBizportalEtf(
+  securityId: string
+): Promise<BizportalEtfSnapshot> {
+  if (!/^\d{6,8}$/.test(securityId)) throw new Error("Invalid security id");
+
+  // A traded-fund page exists for ETFs, a mutual-fund page for everything else (e.g. money-market funds).
+  // A page that loads but shows no price falls through to the next kind.
+  let fallback: BizportalEtfSnapshot | null = null;
+  for (const kind of ["tradedfund", "mutualfunds"]) {
+    const sourceUrl = `https://www.bizportal.co.il/${kind}/quote/profile/${securityId}`;
+    const html = await fetchHtml(sourceUrl);
+    if (!html) continue;
+    const snapshot = parseSnapshot(securityId, sourceUrl, html);
+    if (snapshot.unitValueText) return snapshot;
+    fallback ??= snapshot;
+  }
+  if (!fallback) throw new Error("Bizportal page could not be fetched");
+  return fallback;
 }

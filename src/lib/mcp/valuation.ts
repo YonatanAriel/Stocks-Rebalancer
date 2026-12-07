@@ -9,7 +9,7 @@ export interface PricedAsset extends StoredAsset {
 
 /** Prices every asset: a fresh manual override wins, otherwise the live lookup. */
 export async function priceAssets(assets: StoredAsset[]): Promise<PricedAsset[]> {
-  const needLive = assets.filter((a) => activeManualPrice(a) === null).map((a) => a.ticker)
+  const needLive = assets.filter((a) => activeManualPrice(a) === null).map(({ ticker, name }) => ({ ticker, name }))
   const live = await resolvePrices(needLive)
   return assets.map((asset) => {
     const manual = activeManualPrice(asset)

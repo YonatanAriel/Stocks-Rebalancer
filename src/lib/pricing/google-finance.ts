@@ -51,7 +51,7 @@ export function parseQuotePage(html: string, ticker: string, exchange: string): 
 async function fetchPage(ticker: string, exchange: string): Promise<string | null> {
   const sourceUrl = `https://www.google.com/finance/quote/${encodeURIComponent(ticker)}:${exchange}`
   const apiKey = process.env.SCRAPER_API_KEY
-  const url = apiKey ? `http://api.scraperapi.com?api_key=${apiKey}&url=${encodeURIComponent(sourceUrl)}` : sourceUrl
+  const url = apiKey ? `https://api.scraperapi.com/?api_key=${apiKey}&url=${encodeURIComponent(sourceUrl)}` : sourceUrl
   const init: RequestInit & { next?: { revalidate: number } } = {
     next: { revalidate: 60 },
     ...(apiKey ? {} : { headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en-US,en;q=0.9' } }),
