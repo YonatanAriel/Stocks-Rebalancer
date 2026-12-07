@@ -13,8 +13,10 @@ function simulate(candidates: Purchase[], count: number, totalValue: number, cas
   const trial = candidates.slice(0, count).map((c) => ({ ...c, cost: 0, sharesToBuy: 0 }))
   let remaining = cash
   for (const p of trial) {
-    p.cost = Math.floor(breakeven / p.price) * p.price
-    remaining -= p.cost
+    const cost = Math.ceil(breakeven / p.price) * p.price
+    if (cost > remaining) continue
+    p.cost = cost
+    remaining -= cost
   }
   remaining = fillByDeviation(trial, { cash, totalValue }, remaining)
   const total = totalValue + (cash - remaining)
@@ -57,19 +59,22 @@ export function commissionOptimizedAllocation(
   const selected = hasBreakeven ? candidates.slice(0, chooseCount(candidates, totalValue, cash, breakeven)) : candidates
 
   let remaining = cash
-  const canReachBreakeven = hasBreakeven && Math.floor(cash / breakeven) > 0
-  if (canReachBreakeven) {
+  let funded = false
+  if (hasBreakeven) {
     for (const p of selected) {
-      const shares = Math.floor(breakeven / p.price)
+      // Round up so the purchase actually reaches the breakeven amount (rounding down never does).
+      const shares = Math.ceil(breakeven / p.price)
       const cost = shares * p.price
-      if (cost >= breakeven && remaining >= cost) {
+      if (remaining >= cost) {
         p.sharesToBuy = shares
         p.cost = cost
         remaining -= cost
+        funded = true
       }
     }
   }
-  remaining = fillByDeviation(selected, budget, remaining, canReachBreakeven)
+  // Only restrict to funded positions if some were funded; otherwise spend normally instead of buying nothing.
+  remaining = fillByDeviation(selected, budget, remaining, funded)
 
   const buys: Buy[] = selected
     .filter((p) => p.sharesToBuy > 0)

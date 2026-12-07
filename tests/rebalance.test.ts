@@ -65,3 +65,20 @@ test('invariants hold on random portfolios', () => {
     assert.ok(result.singleBuy.cost <= cash + 1e-9 && result.singleLeftover >= -1e-9)
   }
 })
+
+test('commission-optimized still buys when breakeven is not a multiple of the unit price', () => {
+  // Breakeven = 2 / 0.06% = 3,333. 6 World units (2,973) never reach it, so it must round up to 7.
+  const assets = [asset('1185164', 90, 163, 495.5), asset('1183490', 10, 37, 243.7)]
+  const result = calculateRebalance(assets, total(assets), 5000, 0.06, 2)!
+  assert.ok(result.commissionOptimizedBuys.length > 0)
+  assert.ok(result.commissionOptimizedSpent > 0)
+  assert.ok(result.commissionOptimizedSpent <= 5000)
+  assert.ok(result.commissionOptimizedLeftover < 5000)
+})
+
+test('commission-optimized with a small deposit below breakeven still spends it', () => {
+  const assets = [asset('1185164', 90, 163, 495.5), asset('1183490', 10, 37, 243.7)]
+  const result = calculateRebalance(assets, total(assets), 1000, 0.06, 2)!
+  assert.ok(result.commissionOptimizedBuys.length > 0)
+  assert.ok(result.commissionOptimizedLeftover < 1000)
+})
