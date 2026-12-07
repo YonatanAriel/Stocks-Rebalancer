@@ -345,6 +345,29 @@ NEXT_PUBLIC_APP_URL=https://stocks-rebalancer.vercel.app
 
 ---
 
+## Use it from Claude (MCP)
+
+The app exposes a **read-only** remote MCP server at `/api/mcp`, protected by OAuth 2.1 (Supabase is the login server).
+Add it in Claude under Settings → Connectors → Add custom connector, using `https://<your-domain>/api/mcp`.
+
+| Tool | What it returns |
+| --- | --- |
+| `get_portfolio` | Holdings, targets and ON/OFF status |
+| `get_prices` | Live unit prices in ILS with the source used (never guessed) |
+| `get_rebalance` | Value, current vs target %, drift and gap per ON position |
+| `simulate_deposit` | The three buy-only strategies for a given amount of new cash |
+
+Safety model: tokens are verified against Supabase's public keys, every query runs as the signed-in user (row-level
+security), and database policies block all writes for OAuth-issued tokens, so no tool can change data.
+Code lives in `src/lib/mcp` (tools in `src/lib/mcp/tools`), the maths in `src/lib/rebalance`, price lookups in `src/lib/pricing`.
+
+```bash
+npm test            # unit tests (rebalance maths, price parsers, input validation)
+npm run build && npm run test:e2e   # end-to-end MCP test with a fake Supabase, no network needed
+```
+
+---
+
 ## License
 
 MIT

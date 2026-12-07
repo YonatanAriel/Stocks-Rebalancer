@@ -52,17 +52,3 @@ export function getProductionVerifier() {
   }
   return cachedVerifier
 }
-
-/** Tiny best-effort per-user rate limiter (in-memory; resets on cold start). */
-const hits = new Map<string, number[]>()
-export function rateLimited(key: string, max = 30, windowMs = 60_000): boolean {
-  const now = Date.now()
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs)
-  if (recent.length >= max) {
-    hits.set(key, recent)
-    return true
-  }
-  recent.push(now)
-  hits.set(key, recent)
-  return false
-}

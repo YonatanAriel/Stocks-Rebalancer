@@ -1,5 +1,5 @@
 import { protectedResourceHandler, metadataCorsOptionsRequestHandler } from 'mcp-handler'
-import { getSupabaseAuthIssuer } from '@/lib/mcp-auth'
+import { getSupabaseAuthIssuer } from '@/lib/mcp/auth'
 
 export const dynamic = 'force-dynamic'
 
