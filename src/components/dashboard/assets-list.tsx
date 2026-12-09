@@ -503,7 +503,9 @@ export function AssetsList({
   const [orderedAssets, setOrderedAssets] = useState<AssetWithValue[]>(assets);
   
   // Refs for auto-focus
-  const editPercentageRef = useRef<HTMLInputElement>(null);
+  const editSharesRef = useRef<HTMLInputElement>(null);
+  // Set while a save is closing the edit modal, so the URL-sync effect doesn't reopen it
+  const editClosingRef = useRef(false);
   const newTickerRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -559,9 +561,11 @@ export function AssetsList({
       setSelectedAsset(null);
     }
 
+    if (modal !== 'edit') editClosingRef.current = false;
+
     if (modal === 'edit' && assetId) {
       const asset = assets.find(a => a.id === assetId);
-      if (asset) {
+      if (asset && !editClosingRef.current) {
         setEditingAsset(asset);
         setEditShares(String(asset.shares_owned));
         setEditPercentage(String(asset.target_percentage));
@@ -615,6 +619,7 @@ export function AssetsList({
       optimisticAsset.manual_price_set_at = null;
     }
 
+    editClosingRef.current = true;
     onAssetUpdated?.(optimisticAsset);
     setEditingAsset(null);
     setEditManualValue("");
@@ -659,10 +664,11 @@ export function AssetsList({
 
   // Auto-focus for Edit Asset Modal
   useEffect(() => {
-    if (editingAsset) {
-      setTimeout(() => editPercentageRef.current?.focus(), 100);
+    if (editingAsset?.id) {
+      const t = setTimeout(() => editSharesRef.current?.focus(), 100);
+      return () => clearTimeout(t);
     }
-  }, [editingAsset]);
+  }, [editingAsset?.id]);
 
   // Auto-focus for Add Asset Modal
   useEffect(() => {
@@ -1204,13 +1210,13 @@ export function AssetsList({
               <div className="space-y-8">
                 <div className="space-y-6">
                   <div className="space-y-3">
-                    <Label className="text-[10px] font-black uppercase tracking-widest opacity-60">Target Allocation (%)</Label>
+                    <Label className="text-[10px] font-black uppercase tracking-widest opacity-60">Current Inventory</Label>
                     <Input
-                      ref={editPercentageRef}
+                      ref={editSharesRef}
                       type="number"
                       step="0.01"
-                      value={editPercentage}
-                      onChange={(e) => setEditPercentage(e.target.value)}
+                      value={editShares}
+                      onChange={(e) => setEditShares(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
@@ -1222,12 +1228,12 @@ export function AssetsList({
                     />
                   </div>
                   <div className="space-y-3">
-                    <Label className="text-[10px] font-black uppercase tracking-widest opacity-60">Current Inventory</Label>
+                    <Label className="text-[10px] font-black uppercase tracking-widest opacity-60">Target Allocation (%)</Label>
                     <Input
                       type="number"
                       step="0.01"
-                      value={editShares}
-                      onChange={(e) => setEditShares(e.target.value)}
+                      value={editPercentage}
+                      onChange={(e) => setEditPercentage(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
