@@ -3,6 +3,7 @@ import { Inter, Outfit, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Analytics } from "@vercel/analytics/next";
+import { AppStats } from "@/components/app-stats";
 import "./globals.css";
 
 const inter = Inter({
@@ -61,6 +62,7 @@ export default function RootLayout({
           <Toaster richColors position="bottom-right" />
         </ThemeProvider>
         <Analytics />
+        <AppStats />
       </body>
     </html>
   );
